@@ -56,13 +56,19 @@ ul{margin:0;padding:0;list-style:none}li{display:flex;justify-content:space-betw
 <ul id="blocks"></ul>
 <label>ไฟล์เสียงทุกท่อน<input type="file" id="parts" multiple></label>
 <div id="pst" role="status"></div></section>
-<section><h2>สร้างเสียง AI จากบท (ElevenLabs)</h2>
-<div class="mut">ใช้ API key ของคุณเอง คีย์ส่งไปที่ ElevenLabs เท่านั้น การสร้างเสียงหักเครดิตในบัญชีคุณ</div>
+<section><h2>สร้างเสียง AI จากบท</h2>
+<label>บริการ<select id="prov" style="font:inherit;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px"><option value="fish">Fish Audio</option><option value="el">ElevenLabs</option></select></label>
+<div class="btns"><button id="tag">ใส่ tag อารมณ์อัตโนมัติ</button></div>
+<div class="mut">tag เช่น [excited] จะไม่ขึ้นในซับ แก้หรือลบในช่องบทได้</div>
+<div class="mut">ใช้ API key ของคุณเอง คีย์ส่งไปที่บริการที่เลือกเท่านั้น การสร้างเสียงหักเครดิตในบัญชีคุณ</div>
 <label>API key<input type="password" id="apikey" autocomplete="off" style="font:inherit;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px"></label>
-<div class="btns"><button id="find">ค้นเสียง</button></div>
+<div id="fishbox" style="display:flex;flex-direction:column;gap:8px">
+<label>ลิงก์หรือ ID ของเสียงใน Fish Audio<input id="ref" style="font:inherit;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px"></label>
+<label>โมเดล Fish<select id="fm" style="font:inherit;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px"><option value="s2.1-pro-free">s2.1-pro-free (ฟรี)</option><option value="s2.1-pro">s2.1-pro</option></select></label></div>
+<div id="elbox" style="display:flex;flex-direction:column;gap:8px"><div class="btns"><button id="find">ค้นเสียง</button></div>
 <label>ชื่อเสียงที่ค้น<input id="vname" value="Mateo" style="font:inherit;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px"></label>
 <label>เลือกเสียง<select id="voice" style="font:inherit;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px"></select></label>
-<label>โมเดล<select id="model" style="font:inherit;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px"><option>eleven_v3</option><option>eleven_v4</option></select></label>
+<label>โมเดล<select id="model" style="font:inherit;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px"><option>eleven_v3</option><option>eleven_v4</option></select></label></div>
 <label class="row"><input type="checkbox" id="rem">จำ API key ในเครื่องนี้ (อย่าติ๊กถ้าใช้เครื่องร่วมกับคนอื่น)</label>
 <div class="btns"><button id="try">ลองเสียงท่อนแรก</button><button id="gen">สร้างเสียงอย่างเดียว</button></div>
 <div class="btns"><button class="main" id="auto1">ทำคลิปอัตโนมัติ (สร้างเสียง + ซับ + บันทึก)</button></div>
@@ -130,9 +136,9 @@ function parse(text){
  const out=[];
  for(let line of text.split('\n')){
   line=line.trim();const m=line.match(/\[(\d+):(\d+)\s*-\s*(\d+):(\d+)\]/);
-  if(m){out.push({s:+m[1]*60+ +m[2],e:+m[3]*60+ +m[4],t:''});continue}
+  if(m){out.push({s:+m[1]*60+ +m[2],e:+m[3]*60+ +m[4],t:'',say:''});continue}
   if(!out.length||line.endsWith(':'))continue;
-  line=line.replace(/\(.*?\)/g,'').trim();if(line)out[out.length-1].t+=line+' ';
+  line=line.replace(/\(.*?\)/g,'').trim();if(line){const q=out[out.length-1];q.say+=line+' ';q.t+=line.replace(/\[.*?\]/g,'').trim()+' '}
  }
  return out.filter(b=>weight(b.t));
 }
@@ -320,33 +326,53 @@ $('find').onclick=async()=>{try{
  sel.textContent='';j.voices.forEach(o=>sel.add(new Option(o.name,o.voice_id)));
  tsay(j.voices.length?`พบ ${j.voices.length} เสียง`:'ไม่พบในบัญชีของคุณ ให้เพิ่มเสียงนี้เข้า My Voices ในเว็บ ElevenLabs ก่อน')
 }catch(e){tsay(e.message)}};
+async function fishSpeak(text){
+ const key=$('apikey').value.trim(),ref=($('ref').value.match(/[0-9a-f]{32}/i)||[])[0],model=$('fm').value;
+ if(!key)throw Error('ใส่ API key ก่อน');if(!ref)throw Error('วางลิงก์หรือ ID ของเสียงก่อน');
+ const k=['fish',ref,model,text].join('|');
+ if(!made11.has(k)){
+  let res;try{res=await fetch('https://api.fish.audio/v1/tts',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json',model},body:JSON.stringify({text,reference_id:ref,format:'mp3'})})}
+  catch(e){throw Error('ต่อ Fish Audio จากหน้าเว็บไม่ได้ (เน็ตหลุด หรือ Fish บล็อกการเรียกจากเบราว์เซอร์) แคปข้อความนี้ส่งให้ Claude')}
+  if(!res.ok)throw Error(res.status+' '+(await res.text()).slice(0,200));
+  made11.set(k,await res.arrayBuffer())}
+ return new Promise((ok,no)=>ctx.decodeAudioData(made11.get(k).slice(0),ok,no));
+}
 async function speak(text){
+ if($('prov').value==='fish')return fishSpeak(text);
  const id=$('voice').value,model=$('model').value;if(!id)throw Error('กด "ค้นเสียง" แล้วเลือกเสียงก่อน');
  const k=[id,model,text].join('|');
  if(!made11.has(k)){const res=await api('/v1/text-to-speech/'+encodeURIComponent(id),{method:'POST',body:JSON.stringify({text,model_id:model})});made11.set(k,await res.arrayBuffer())}
  return new Promise((ok,no)=>ctx.decodeAudioData(made11.get(k).slice(0),ok,no));
 }
 $('try').onclick=async()=>{const b=parse($('script').value);if(!b.length)return tsay('วางบทที่มีเวลาก่อน');stop();audio();tsay('กำลังสร้าง…');
- try{const n=ctx.createBufferSource();n.buffer=await speak(b[0].t.trim());n.connect(ctx.destination);n.start();srcs.push(n);tsay('กำลังเล่นตัวอย่างท่อนแรก')}catch(e){tsay(e.message)}};
+ try{const n=ctx.createBufferSource();n.buffer=await speak(b[0].say.trim());n.connect(ctx.destination);n.start();srcs.push(n);tsay('กำลังเล่นตัวอย่างท่อนแรก')}catch(e){tsay(e.message)}};
 let armed=false;
-const remember=()=>{try{$('rem').checked?localStorage.setItem('el_key',$('apikey').value.trim()):localStorage.removeItem('el_key')}catch(e){}};
+const remember=()=>{try{$('rem').checked?localStorage.setItem(slot(),$('apikey').value.trim()):localStorage.removeItem(slot())}catch(e){}};
 $('rem').onchange=$('apikey').onchange=remember;
-try{const k=localStorage.getItem('el_key');if(k){$('apikey').value=k;$('rem').checked=true}}catch(e){}
+provider();
 $('auto1').onclick=async()=>{
  if(!v.videoWidth)return tsay('เลือกคลิปวิดีโอก่อน');
  if(!parse($('script').value).length)return tsay('วางบทที่มีเวลาก่อน');
  audio();unlock();
- try{if(!$('voice').value){await $('find').onclick();if(!$('voice').value)return}}catch(e){return tsay(e.message)}
+ try{if($('prov').value==='el'&&!$('voice').value){await $('find').onclick();if(!$('voice').value)return}}catch(e){return tsay(e.message)}
  if(await $('gen').onclick()){tsay('สร้างเสียงเสร็จ กำลังบันทึกคลิป ห้ามสลับออกจากหน้านี้');$('rec').click();$('rec').scrollIntoView({block:'center'})}
 };
 $('gen').onclick=async()=>{const b=parse($('script').value);
  if(!v.videoWidth)return tsay('เลือกคลิปวิดีโอก่อน');if(!b.length)return tsay('วางบทที่มีเวลาก่อน');
- if(!armed){armed=true;return tsay(`จะสร้าง ${b.length} ท่อน รวม ${b.reduce((n,x)=>n+x.t.trim().length,0)} ตัวอักษร ด้วยเสียง ${$('voice').selectedOptions[0]?.text||''} กดปุ่มเดิมอีกครั้งเพื่อยืนยัน`)}
+ if(!armed){armed=true;return tsay(`จะสร้าง ${b.length} ท่อน รวม ${b.reduce((n,x)=>n+x.t.trim().length,0)} ตัวอักษร ด้วยบริการ ${$('prov').selectedOptions[0].text} กดปุ่มเดิมอีกครั้งเพื่อยืนยัน`)}
  armed=false;stop();audio();$('gen').disabled=true;
- try{const got=[];for(let i=0;i<b.length;i++){tsay(`กำลังสร้างท่อน ${i+1}/${b.length}`);got.push((await speak(b[i].t.trim())).getChannelData(0).slice())}
+ try{const got=[];for(let i=0;i<b.length;i++){tsay(`กำลังสร้างท่อน ${i+1}/${b.length}`);got.push((await speak(b[i].say.trim())).getChannelData(0).slice())}
   clips=got;$('sp').value=1;join();$('cap').checked=true;draw();tsay('เสร็จแล้ว กด "เล่นตัวอย่าง" ได้เลย');$('gen').disabled=false;return true}
  catch(e){tsay(e.message+' (ท่อนที่สร้างแล้วจะไม่ถูกคิดเครดิตซ้ำ ถ้าไม่รีเฟรชหน้า)')}
  $('gen').disabled=false};
+const slot=()=>$('prov').value==='el'?'el_key':'fish_key';
+function provider(){const f=$('prov').value==='fish';$('fishbox').style.display=f?'flex':'none';$('elbox').style.display=f?'none':'flex';
+ let k='';try{k=localStorage.getItem(slot())||''}catch(e){}$('apikey').value=k;$('rem').checked=!!k}
+$('tag').onclick=()=>{
+ const rules=[[/ฮัช|อ๊าก|ระวัง|กระแทก|!/,'[excited]'],[/ลนลาน|ตายแน่/,'[nervous]'],[/ความเงียบ|เงียบกริบ/,'[whispering]'],[/แต่งงาน|ฉันชอบ/,'[soft]'],[/\?/,'[curious]']];
+ let n=0;$('script').value=$('script').value.split('\n').map(l=>{const t=l.trim();if(!t||t.startsWith('[')||t.endsWith(':'))return l;const hit=rules.find(x=>x[0].test(t));if(!hit)return l;n++;return hit[1]+' '+t}).join('\n');
+ makeCaps();tsay(`ใส่ tag ให้ ${n} บรรทัด`)};
+$('prov').onchange=provider;
 $('vf').onchange=e=>{const f=e.target.files[0];if(!f)return;stop();file=f.name;v.src=URL.createObjectURL(f);v.load()};
 v.onloadedmetadata=()=>{c.width=v.videoWidth;c.height=v.videoHeight;$('vs').max=v.duration;v.currentTime=.05;loaded()};
 v.onloadeddata=v.onseeked=draw;
