@@ -72,7 +72,10 @@ ul{margin:0;padding:0;list-style:none}li{display:flex;justify-content:space-betw
 <label class="row"><input type="checkbox" id="rem">จำ API key ในเครื่องนี้ (อย่าติ๊กถ้าใช้เครื่องร่วมกับคนอื่น)</label>
 <div class="btns"><button id="try">ลองเสียงท่อนแรก</button><button id="gen">สร้างเสียงอย่างเดียว</button></div>
 <div class="btns"><button class="main" id="auto1">ทำคลิปอัตโนมัติ (สร้างเสียง + ซับ + บันทึก)</button></div>
-<div id="tst" role="status"></div></section>
+<div id="tst" role="status"></div>
+<div class="mut">แก้เฉพาะท่อน: แก้ข้อความในช่องบท แล้วกด "สร้างใหม่" ของท่อนนั้น (หักเครดิตเฉพาะท่อนนั้น)</div>
+<div class="btns"><button id="rows">แสดงรายการท่อน</button><button id="wipe">ลบเสียงที่เก็บไว้</button></div>
+<ul id="takes"></ul></section>
 <section><h2>4. จับคู่เสียงกับภาพ (แก้ทีละจุด)</h2>
 <div class="mut">เลื่อนแถบภาพด้านบนไปยังจังหวะที่ต้องการ แล้วฟังเสียงด้านล่าง หยุดตรงคำที่ต้องดังตอนนั้น และกด "จับคู่" ความเร็วแต่ละช่วงจะคำนวณให้เอง</div>
 <label><span>ตำแหน่งเสียง <b id="at">0.0</b> วิ</span><input type="range" id="as" min="0" max="1" step="0.1" value="0"></label>
@@ -326,22 +329,28 @@ $('find').onclick=async()=>{try{
  sel.textContent='';j.voices.forEach(o=>sel.add(new Option(o.name,o.voice_id)));
  tsay(j.voices.length?`พบ ${j.voices.length} เสียง`:'ไม่พบในบัญชีของคุณ ให้เพิ่มเสียงนี้เข้า My Voices ในเว็บ ElevenLabs ก่อน')
 }catch(e){tsay(e.message)}};
-async function fishSpeak(text){
+const idb=new Promise(ok=>{try{const q=indexedDB.open('dubvoices',1);q.onupgradeneeded=()=>q.result.createObjectStore('a');q.onsuccess=()=>ok(q.result);q.onerror=()=>ok(null)}catch(e){ok(null)}});
+const tx=async(mode,fn)=>{const d=await idb;if(!d)return;return new Promise(ok=>{try{const q=fn(d.transaction('a',mode).objectStore('a'));q.onsuccess=()=>ok(q.result);q.onerror=()=>ok()}catch(e){ok()}})};
+const store=(k,b)=>tx('readwrite',o=>o.put(b.slice(0),k));
+async function recall(k,force){if(force||made11.has(k))return;const b=await tx('readonly',o=>o.get(k));if(b)made11.set(k,b)}
+async function fishSpeak(text,force){
  const key=$('apikey').value.trim(),ref=($('ref').value.match(/[0-9a-f]{32}/i)||[])[0],model=$('fm').value;
  if(!key)throw Error('ใส่ API key ก่อน');if(!ref)throw Error('วางลิงก์หรือ ID ของเสียงก่อน');
  const k=['fish',ref,model,text].join('|');
- if(!made11.has(k)){
+ await recall(k,force);
+ if(force||!made11.has(k)){
   let res;try{res=await fetch('https://api.fish.audio/v1/tts',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json',model},body:JSON.stringify({text,reference_id:ref,format:'mp3'})})}
   catch(e){throw Error('ต่อ Fish Audio จากหน้าเว็บไม่ได้ (เน็ตหลุด หรือ Fish บล็อกการเรียกจากเบราว์เซอร์) แคปข้อความนี้ส่งให้ Claude')}
   if(!res.ok)throw Error(res.status+' '+(await res.text()).slice(0,200));
-  made11.set(k,await res.arrayBuffer())}
+  made11.set(k,await res.arrayBuffer());await store(k,made11.get(k))}
  return new Promise((ok,no)=>ctx.decodeAudioData(made11.get(k).slice(0),ok,no));
 }
-async function speak(text){
- if($('prov').value==='fish')return fishSpeak(text);
+async function speak(text,force){
+ if($('prov').value==='fish')return fishSpeak(text,force);
  const id=$('voice').value,model=$('model').value;if(!id)throw Error('กด "ค้นเสียง" แล้วเลือกเสียงก่อน');
  const k=[id,model,text].join('|');
- if(!made11.has(k)){const res=await api('/v1/text-to-speech/'+encodeURIComponent(id),{method:'POST',body:JSON.stringify({text,model_id:model})});made11.set(k,await res.arrayBuffer())}
+ await recall(k,force);
+ if(force||!made11.has(k)){const res=await api('/v1/text-to-speech/'+encodeURIComponent(id),{method:'POST',body:JSON.stringify({text,model_id:model})});made11.set(k,await res.arrayBuffer());await store(k,made11.get(k))}
  return new Promise((ok,no)=>ctx.decodeAudioData(made11.get(k).slice(0),ok,no));
 }
 $('try').onclick=async()=>{const b=parse($('script').value);if(!b.length)return tsay('วางบทที่มีเวลาก่อน');stop();audio();tsay('กำลังสร้าง…');
@@ -373,6 +382,29 @@ $('tag').onclick=()=>{
  let n=0;$('script').value=$('script').value.split('\n').map(l=>{const t=l.trim();if(!t||t.startsWith('[')||t.endsWith(':'))return l;const hit=rules.find(x=>x[0].test(t));if(!hit)return l;n++;return hit[1]+' '+t}).join('\n');
  makeCaps();tsay(`ใส่ tag ให้ ${n} บรรทัด`)};
 $('prov').onchange=provider;
+$('wipe').onclick=async()=>{made11.clear();await tx('readwrite',o=>o.clear());tsay('ลบเสียงที่เก็บไว้แล้ว')};
+$('rows').onclick=()=>{
+ const u=$('takes');u.textContent='';const b=parse($('script').value);if(!b.length)return tsay('วางบทที่มีเวลาก่อน');
+ b.forEach((x,i)=>{const li=document.createElement('li'),t=document.createElement('span'),box=document.createElement('span');
+  t.textContent=`${i+1}. ${x.s} วิ · ${x.t.trim().slice(0,30)}…`;box.style.cssText='display:flex;gap:4px;flex:none';
+  [['ฟัง',false],['สร้างใหม่',true]].forEach(([name,force])=>{const btn=document.createElement('button');btn.textContent=name;btn.onclick=async()=>{
+   const now=parse($('script').value)[i];if(!now)return tsay('ไม่พบท่อนนี้ในบทแล้ว');
+   stop();audio();btn.disabled=true;tsay(`ท่อน ${i+1}: กำลังเตรียม…`);
+   try{const a=await speak(now.say.trim(),force);
+    if(clips&&clips.length===b.length){clips[i]=a.getChannelData(0).slice();join()}
+    const n=ctx.createBufferSource();n.buffer=a;n.connect(ctx.destination);n.start();srcs.push(n);
+    tsay(`ท่อน ${i+1}: ${force?'สร้างใหม่แล้ว':'กำลังเล่น'}`)
+   }catch(e){tsay(e.message)}
+   btn.disabled=false};box.append(btn)});
+  li.append(t,box);u.append(li)});
+};
+// remember settings and the script on this device (the key has its own opt-in box)
+const KEEP=['script','prov','ref','fm','model','vname','col','sz','sy','by','bh','bw','q','cap'];
+function saveSet(){const o={};KEEP.forEach(i=>o[i]=i==='cap'?$(i).checked:$(i).value);const c=$('voice').selectedOptions[0];if(c)o.voice=[c.text,c.value];try{localStorage.setItem('dub_set',JSON.stringify(o))}catch(e){}}
+function loadSet(){let o={};try{o=JSON.parse(localStorage.getItem('dub_set'))||{}}catch(e){}
+ KEEP.forEach(i=>{if(o[i]===undefined)return;if(i==='cap')$(i).checked=o[i];else $(i).value=o[i]});
+ if(o.voice)$('voice').add(new Option(o.voice[0],o.voice[1]));$('szv').textContent=$('sz').value}
+document.addEventListener('input',saveSet);document.addEventListener('change',saveSet);document.addEventListener('click',()=>setTimeout(saveSet,500));
 $('vf').onchange=e=>{const f=e.target.files[0];if(!f)return;stop();file=f.name;v.src=URL.createObjectURL(f);v.load()};
 v.onloadedmetadata=()=>{c.width=v.videoWidth;c.height=v.videoHeight;$('vs').max=v.duration;v.currentTime=.05;loaded()};
 v.onloadeddata=v.onseeked=draw;
@@ -418,5 +450,6 @@ $('rec').onclick=()=>{
 };
 $('save').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='clip_dubbed.'+ext;a.click()};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&recorder){stop();say('บันทึกถูกยกเลิกเพราะสลับออกจากหน้า กดเริ่มใหม่ได้')}});
+loadSet();provider();makeCaps();
 </script>
 </body></html>
