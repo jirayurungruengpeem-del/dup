@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>body{margin:0}*{box-sizing:border-box}</style></head><body>
+<title>ห้องพากย์คลิป</title>
+<meta name="claude:search" content="เครื่องมือในเบราว์เซอร์สำหรับใส่เสียงพากย์ให้คลิป เบลอซับ ปรับความเร็วเสียง จับคู่จุดให้เสียงตรงภาพ และบันทึกเป็นวิดีโอ">
+<style>
+:root{--bg:#f3f5f4;--card:#fff;--fg:#17201e;--mut:#5d6b67;--line:#d5ddda;--acc:#127c6f;--on:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#141817;--card:#1f2524;--fg:#e8efed;--mut:#9aaaa6;--line:#34403d;--acc:#6fbdb0;--on:#0c1a17;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#141817;--card:#1f2524;--fg:#e8efed;--mut:#9aaaa6;--line:#34403d;--acc:#6fbdb0;--on:#0c1a17;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:15px/1.5 "Noto Sans Thai",system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding:16px;display:flex;flex-direction:column;gap:12px}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px}
+h1{font-size:22px;margin:0}h2{font-size:15px;margin:0}
+label{display:flex;flex-direction:column;gap:2px}label.row{flex-direction:row;gap:8px;align-items:center}
+input[type=range]{width:100%;accent-color:var(--acc)}input[type=file]{max-width:100%}
+button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid var(--acc);background:transparent;color:var(--acc)}
+button.main{background:var(--acc);color:var(--on)}button:disabled{opacity:.4}
+.btns{display:flex;flex-wrap:wrap;gap:8px}.mut{color:var(--mut);font-size:13px}
+canvas{max-width:100%;max-height:60vh;align-self:center;background:#000;border-radius:8px}
+video{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+ul{margin:0;padding:0;list-style:none}li{display:flex;justify-content:space-between;gap:8px;align-items:center;border-top:1px solid var(--line);padding:4px 0;font-variant-numeric:tabular-nums}
+#stage{display:flex;flex-direction:column;align-items:center}
+.fsbar{display:none}
+#stage.full{position:fixed;inset:0;z-index:20;background:#000;justify-content:center;gap:8px;padding:env(safe-area-inset-top,0px) 0 calc(env(safe-area-inset-bottom,0px) + 8px)}
+#stage.full canvas{flex:none;max-width:none;max-height:none;border-radius:0}
+#stage.full .fsbar{display:flex}
+</style>
+<main>
+<h1>ห้องพากย์คลิป</h1>
+<section><h2>1. เลือกไฟล์</h2>
+<label>คลิปวิดีโอ<input type="file" id="vf" accept="video/*"></label>
+<label>เสียงพากย์ (MP3, M4A, WAV)<input type="file" id="af"></label>
+<div id="ast" role="status"></div>
+<div class="mut" id="info">เสียงเดิมของคลิปจะถูกปิดเสมอ ไฟล์อยู่ในเครื่องคุณ ไม่ได้อัปโหลดไปไหน</div></section>
+<section><h2>2. ดูตัวอย่าง</h2>
+<div id="stage"><canvas id="c" width="720" height="1280"></canvas>
+<div class="btns fsbar"><button class="main" id="fsplay">เล่น</button><button class="main" id="fsclose">ปิดเต็มจอ</button></div></div>
+<button id="fs">ดูเต็มจอ</button>
+<label><span>ตำแหน่งภาพ <b id="vt">0.0</b> วิ</span><input type="range" id="vs" min="0" max="1" step="0.1" value="0"></label>
+<div class="btns"><button class="main" id="play">เล่นตัวอย่าง</button><button id="stop">หยุด</button></div><div id="pmsg" role="status"></div></section>
+<section><h2>3. ความเร็วเสียง (โทนเสียงเท่ากันทั้งคลิป)</h2>
+<label class="row"><input type="checkbox" id="fit" checked>ให้เสียงจบพร้อมภาพพอดี</label>
+<label><span>ความเร็ว <b id="spv">1.50</b>x</span><input type="range" id="sp" min="0.8" max="2" step="0.01" value="1.5"></label></section>
+<section><h2>จับคู่อัตโนมัติจากบทพากย์</h2>
+<label>วางบทพร้อมเวลาของภาพ เช่น [00:08 - 00:12] แล้วตามด้วยข้อความ<textarea id="script" rows="6" style="font:inherit;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px"></textarea></label>
+<div class="btns"><button class="main" id="auto">จับคู่จากบท</button></div>
+<div id="amsg" role="status"></div>
+<label class="row"><input type="checkbox" id="cap">ใส่ซับไทยทีละคำลงบนคลิป</label>
+<label class="row">สีซับ<input type="color" id="col" value="#ffe600"></label>
+<div class="mut">ซับอยู่กึ่งกลางซ้าย-ขวาเสมอ</div>
+<label><span>ขนาดซับ <b id="szv">100</b>%</span><input type="range" id="sz" min="50" max="200" step="5" value="100"></label>
+<label>ตำแหน่งซับ สูง-ต่ำ<input type="range" id="sy" min="5" max="95" step="0.5" value="69.5"></label>
+<div class="btns"><button id="mid">กลางจอ</button><button id="onblur">ทับแถบเบลอ</button></div></section>
+<section><h2>เสียง AI ทีละท่อน (ใช้แทนไฟล์เสียงยาว)</h2>
+<div class="mut">วางบทในช่องด้านบนก่อน กด "คัดลอก" ทีละท่อนไปสร้างเสียงในแอปของคุณ ตั้งชื่อไฟล์เป็น 1, 2, 3 ตามเลขท่อน แล้วเลือกทุกไฟล์พร้อมกัน</div>
+<div class="btns"><button id="show">แสดงบททีละท่อน</button></div>
+<ul id="blocks"></ul>
+<label>ไฟล์เสียงทุกท่อน<input type="file" id="parts" multiple></label>
+<div id="pst" role="status"></div></section>
+<section><h2>สร้างเสียง AI จากบท (ElevenLabs)</h2>
+<div class="mut">ใช้ API key ของคุณเอง คีย์ส่งไปที่ ElevenLabs เท่านั้น การสร้างเสียงหักเครดิตในบัญชีคุณ</div>
+<label>API key<input type="password" id="apikey" autocomplete="off" style="font:inherit;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px"></label>
+<div class="btns"><button id="find">ค้นเสียง</button></div>
+<label>ชื่อเสียงที่ค้น<input id="vname" value="Mateo" style="font:inherit;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px"></label>
+<label>เลือกเสียง<select id="voice" style="font:inherit;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px"></select></label>
+<label>โมเดล<select id="model" style="font:inherit;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px"><option>eleven_v3</option><option>eleven_v4</option></select></label>
+<label class="row"><input type="checkbox" id="rem">จำ API key ในเครื่องนี้ (อย่าติ๊กถ้าใช้เครื่องร่วมกับคนอื่น)</label>
+<div class="btns"><button id="try">ลองเสียงท่อนแรก</button><button id="gen">สร้างเสียงอย่างเดียว</button></div>
+<div class="btns"><button class="main" id="auto1">ทำคลิปอัตโนมัติ (สร้างเสียง + ซับ + บันทึก)</button></div>
+<div id="tst" role="status"></div></section>
+<section><h2>4. จับคู่เสียงกับภาพ (แก้ทีละจุด)</h2>
+<div class="mut">เลื่อนแถบภาพด้านบนไปยังจังหวะที่ต้องการ แล้วฟังเสียงด้านล่าง หยุดตรงคำที่ต้องดังตอนนั้น และกด "จับคู่" ความเร็วแต่ละช่วงจะคำนวณให้เอง</div>
+<label><span>ตำแหน่งเสียง <b id="at">0.0</b> วิ</span><input type="range" id="as" min="0" max="1" step="0.1" value="0"></label>
+<div class="btns"><button id="listen">ฟังจากตรงนี้</button><button id="stop2">หยุดเสียง</button><button id="back">ย้อน 0.5 วิ</button><button class="main" id="pair">จับคู่</button></div>
+<ul id="list"></ul></section>
+<section><h2>5. แถบเบลอซับ</h2>
+<label>สูง-ต่ำ<input type="range" id="by" min="0" max="100" step="0.5" value="66"></label>
+<label>ความหนา<input type="range" id="bh" min="0" max="30" step="0.5" value="7.5"></label>
+<label>ความกว้าง<input type="range" id="bw" min="10" max="100" step="1" value="61"></label></section>
+<section><h2>6. บันทึกคลิป</h2>
+<div class="mut">ใช้เวลาเท่าความยาวคลิป เปิดหน้านี้ค้างไว้บนจอจนเสร็จ</div>
+<label class="row">ขนาดไฟล์<select id="q" style="font:inherit;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px">
+<option value="1500000">เล็ก (ประมาณ 30 MB)</option><option value="2500000" selected>กลาง (ประมาณ 45 MB)</option><option value="6000000">คมสุด (ประมาณ 110 MB)</option></select></label>
+<div class="mut">ขนาดประมาณสำหรับคลิปยาว 2 นาทีครึ่ง</div>
+<div class="btns"><button class="main" id="rec">เริ่มบันทึก</button><button id="save" disabled>ดาวน์โหลดไฟล์</button></div>
+<div id="msg" role="status"></div></section>
+</main>
+<video id="v" muted playsinline preload="auto"></video>
+<script>
+const $=id=>document.getElementById(id),v=$('v'),c=$('c'),g=c.getContext('2d'),tiny=document.createElement('canvas');
+tiny.width=22;tiny.height=5;
+let caps=[],ctx,buf,pairs=[],srcs=[],raf,recorder,file,key='',run=0,listenT=null,dl=null;
+const say=t=>{$('msg').textContent=t;$('pmsg').textContent=t};
+const fail=x=>{stop();say('เกิดข้อผิดพลาด: '+(x&&(x.name+' '+x.message)||x))};
+window.addEventListener('error',e=>say('เกิดข้อผิดพลาด: '+e.message));
+window.addEventListener('unhandledrejection',e=>fail(e.reason));
+const why=()=>!v.videoWidth?(buf?'ยังไม่ได้เลือกคลิปวิดีโอ หรือวิดีโอยังโหลดไม่เสร็จ':'เลือกคลิปวิดีโอและเสียงก่อน'):'ยังไม่ได้เลือกไฟล์เสียง';
+// phones only let media start inside the tap itself, so wake the video before any slow work
+const unlock=()=>{const q=v.play();if(q)q.catch(()=>{});v.pause()};
+const audio=()=>{ctx||(ctx=new(window.AudioContext||window.webkitAudioContext)());ctx.resume();return ctx};
+const ready=()=>v.videoWidth&&buf;
+function draw(){
+ if(!v.videoWidth)return;
+ g.drawImage(v,0,0,c.width,c.height);
+ const w=c.width*$('bw').value/100,h=c.height*$('bh').value/100,x=(c.width-w)/2,y=Math.min(c.height-h,c.height*$('by').value/100);
+ if(h>=1){tiny.getContext('2d').drawImage(c,x,y,w,h,0,0,22,5);
+ g.imageSmoothingQuality='high';g.drawImage(tiny,0,0,22,5,x,y,w,h)}
+ if($('cap').checked)caption(c.height*$('sy').value/100);
+}
+// Centre by the pixels actually drawn: some phones report wrong widths for Thai text.
+let art=null,artKey='';
+function textArt(text,size,color){
+ const k=[text,size,color].join('|');if(k===artKey)return art;
+ const t=document.createElement('canvas');t.width=Math.ceil(size*(text.length+4));t.height=Math.ceil(size*2.4);
+ const x=t.getContext('2d',{willReadFrequently:true});
+ x.font=`bold ${size}px "Noto Sans Thai",sans-serif`;x.textAlign='left';x.textBaseline='middle';x.lineJoin='round';x.lineWidth=size/5;x.strokeStyle='#000';x.fillStyle=color;
+ x.strokeText(text,size,t.height/2);x.fillText(text,size,t.height/2);
+ const d=x.getImageData(0,0,t.width,t.height).data;let l=t.width,r=-1;
+ for(let px=0;px<t.width;px++)for(let py=0;py<t.height;py++)if(d[(py*t.width+px)*4+3]>40){if(px<l)l=px;r=px;break}
+ artKey=k;art=r<0?null:{t,l,w:r-l+1};return art;
+}
+function caption(mid){
+ const q=caps.find(k=>v.currentTime>=k.s&&v.currentTime<k.e);if(!q)return;
+ const a=textArt(q.t.trim(),Math.round(c.width*.108*$('sz').value/100),$('col').value);if(!a)return;
+ const k=Math.min(1,c.width*.92/a.w),w=a.w*k,h=a.t.height*k;
+ g.drawImage(a.t,a.l,0,a.w,a.t.height,(c.width-w)/2,mid-h/2,w,h);
+}
+const words=t=>window.Intl&&Intl.Segmenter?[...new Intl.Segmenter('th',{granularity:'word'}).segment(t)].map(x=>x.segment):t.split(/(?<= )/);
+const weight=t=>(t.match(/[ก-ฮะาำเ-ๆA-Za-z0-9]/g)||[]).length;
+function parse(text){
+ const out=[];
+ for(let line of text.split('\n')){
+  line=line.trim();const m=line.match(/\[(\d+):(\d+)\s*-\s*(\d+):(\d+)\]/);
+  if(m){out.push({s:+m[1]*60+ +m[2],e:+m[3]*60+ +m[4],t:''});continue}
+  if(!out.length||line.endsWith(':'))continue;
+  line=line.replace(/\(.*?\)/g,'').trim();if(line)out[out.length-1].t+=line+' ';
+ }
+ return out.filter(b=>weight(b.t));
+}
+function makeCaps(){
+ caps=[];
+ for(const b of parse($('script').value)){
+  const list=[];let gap=true;
+  for(const x of words(b.t)){
+   if(/^\s+$/.test(x)){gap=true;continue}
+   if(!weight(x)){if(list.length&&!gap)list[list.length-1]+=x;continue}
+   if(!gap&&/\.$/.test(list[list.length-1])&&/^\d/.test(x))list[list.length-1]+=x;else list.push(x);gap=false;
+  }
+  const total=list.reduce((n,w)=>n+weight(w)+1,0);let t=b.s;
+  for(const p of list){const d=(b.e-b.s)*(weight(p)+1)/total;caps.push({s:t,e:t+d,t:p});t+=d}
+ }
+}
+function pauses(){
+ const d=buf.getChannelData(0),n=Math.round(buf.sampleRate*.01),out=[];let start=-1;
+ for(let i=0;i<d.length;i+=n){
+  let sum=0;for(let j=i;j<i+n&&j<d.length;j++)sum+=d[j]*d[j];
+  if(Math.sqrt(sum/n)<.0178){if(start<0)start=i}
+  else if(start>=0){const len=(i-start)/buf.sampleRate;if(len>=.18)out.push({t:(start+i)/2/buf.sampleRate,d:len});start=-1}
+ }
+ return out;
+}
+function plan(){
+ const vd=v.duration,ad=buf.duration,p=[{v:0,a:0},...pairs];
+ const last=p[p.length-1];
+ let end=$('fit').checked&&vd>last.v?vd:last.v+(ad-last.a)/+$('sp').value;
+ p.push({v:end,a:ad});
+ return {p,len:Math.max(vd,end)};
+}
+// one voice pitch for the whole clip; only the tempo changes between segments
+const pitch=()=>$('fit').checked?buf.duration/v.duration:+$('sp').value;
+function stretch(src,sr,p,P,len){
+ const n=Math.ceil(len*sr),N=Math.round(sr*.04)&~1,H=N/2,S=Math.round(sr*.012);
+ const at=i=>{const k=Math.floor(i),f=i-k;return k<0||k+1>=src.length?0:src[k]*(1-f)+src[k+1]*f};
+ const x=new Float32Array(Math.ceil(src.length/P));for(let i=0;i<x.length;i++)x[i]=at(i*P);
+ const map=t=>{let i=1;while(i<p.length-1&&t>p[i].v)i++;const A=p[i-1],B=p[i];return (A.a+(t-A.v)*(B.a-A.a)/(B.v-A.v))/P*sr};
+ const out=new Float32Array(n+N),win=new Float32Array(N);for(let i=0;i<N;i++)win[i]=.5-.5*Math.cos(2*Math.PI*i/N);
+ let prev=null;
+ for(let o=-H;o<n;o+=H){
+  const want=Math.round(map(Math.max(0,o+H)/sr))-H;let pos=want;
+  if(prev!==null){let best=-Infinity;const ref=prev+H;
+   for(let d=-S;d<=S;d+=4){let c=0,e=1e-9;for(let i=0;i<H;i+=8){const y=x[want+d+i]||0;c+=y*(x[ref+i]||0);e+=y*y}
+    const score=c/Math.sqrt(e);if(score>best){best=score;pos=want+d}}}
+  for(let i=0;i<N;i++){const j=o+i;if(j>=0&&j<out.length)out[j]+=(x[pos+i]||0)*win[i]}
+  prev=pos;
+ }
+ return out.subarray(0,n);
+}
+let made=null,madeKey='';
+function voice(){
+ const {p,len}=plan(),P=pitch(),k=JSON.stringify([p,P,len,file,buf.length]);
+ if(k===madeKey)return made;
+ const mono=new Float32Array(buf.length);
+ for(let ch=0;ch<buf.numberOfChannels;ch++){const d=buf.getChannelData(ch);for(let i=0;i<d.length;i++)mono[i]+=d[i]/buf.numberOfChannels}
+ const y=stretch(mono,buf.sampleRate,p,P,len);
+ made=ctx.createBuffer(1,y.length,buf.sampleRate);made.getChannelData(0).set(y);madeKey=k;return made;
+}
+function schedule(from,t0,out){
+ const n=ctx.createBufferSource();n.buffer=voice();n.connect(out||ctx.destination);
+ n.start(t0,from);srcs.push(n);
+}
+function stop(){
+ run++;cancelAnimationFrame(raf);v.pause();
+ srcs.forEach(n=>{try{n.stop()}catch(e){}});srcs=[];listenT=null;
+ if(recorder&&recorder.state!=='inactive'){recorder.onstop=null;recorder.stop();say('ยกเลิกการบันทึกแล้ว')}
+ recorder=null;$('rec').disabled=false;
+}
+async function play(out,done){
+ const id=run,from=out?0:+$('vs').value;
+ say('กำลังเตรียมเสียง รอสักครู่ (ครั้งแรกอาจนานหลายวินาที)…');await new Promise(ok=>setTimeout(ok,50));if(id!==run)return;voice();say('');
+ v.currentTime=from;
+ try{await v.play()}catch(e){stop();say('เล่นวิดีโอไม่ได้ ('+e.name+') ลองกดอีกครั้ง');return}
+ if(id!==run)return;
+ const t0=ctx.currentTime,len=plan().len;
+ schedule(from,t0,out);
+ (function tick(){
+  if(id!==run)return;
+  const t=from+ctx.currentTime-t0;
+  draw();$('vs').value=Math.min(t,v.duration);$('vt').textContent=Math.min(t,len).toFixed(1);
+  if(out)say('กำลังบันทึก '+Math.min(100,Math.round(t/len*100))+'%');
+  if(t>=len){done?done():stop();return}
+  raf=requestAnimationFrame(tick);
+ })();
+}
+function list(){
+ const u=$('list');u.textContent='';
+ pairs.forEach((q,i)=>{
+  const li=document.createElement('li'),s=document.createElement('span'),b=document.createElement('button');
+  const prev=i?pairs[i-1]:{v:0,a:0};
+  s.textContent=`ภาพ ${q.v.toFixed(1)} วิ ← เสียง ${q.a.toFixed(1)} วิ (${((q.a-prev.a)/(q.v-prev.v)).toFixed(2)}x)`;
+  b.textContent='ลบ';b.onclick=()=>{pairs.splice(i,1);keep();list()};
+  li.append(s,b);u.append(li);
+ });
+ if(buf&&v.duration){
+  if($('fit').checked){const l=pairs[pairs.length-1]||{v:0,a:0};const r=(buf.duration-l.a)/(v.duration-l.v);$('sp').value=r;$('spv').textContent=r.toFixed(2)}
+  else $('spv').textContent=(+$('sp').value).toFixed(2);
+  $('sp').disabled=$('fit').checked;
+ }
+}
+function keep(){try{localStorage.setItem(key,JSON.stringify(pairs))}catch(e){}}
+function loaded(){
+ if(!ready())return;
+ key='pairs:'+file+':'+Math.round(buf.duration);
+ try{pairs=JSON.parse(localStorage.getItem(key))||[]}catch(e){pairs=[]}
+ $('info').textContent=`ภาพ ${v.duration.toFixed(1)} วิ · เสียง ${buf.duration.toFixed(1)} วิ`;list();
+}
+$('script').oninput=()=>{makeCaps();draw()};$('cap').onchange=$('col').oninput=draw;
+$('sz').oninput=()=>{$('szv').textContent=$('sz').value;$('cap').checked=true;draw()};
+$('sy').oninput=()=>{$('cap').checked=true;draw()};
+// size the picture in pixels so the whole frame is always visible (some phones ignore object-fit on canvas)
+function fitFull(){
+ const st=$('stage');if(!st.classList.contains('full')){c.style.width=c.style.height='';return}
+ const vv=window.visualViewport,W=Math.min(st.clientWidth,innerWidth,vv?vv.width:1e9)-24,H=Math.min(st.clientHeight,innerHeight,vv?vv.height:1e9)-120;
+ const k=Math.min(W/c.width,H/c.height);c.style.width=c.width*k+'px';c.style.height=c.height*k+'px';
+}
+addEventListener('resize',fitFull);window.visualViewport&&visualViewport.addEventListener('resize',fitFull);
+const full=on=>{$('stage').classList.toggle('full',on);fitFull();draw()};
+$('mid').onclick=()=>{$('sy').value=50;$('cap').checked=true;draw()};
+$('onblur').onclick=()=>{$('sy').value=+$('by').value+$('bh').value/2;$('cap').checked=true;draw()};
+$('fs').onclick=()=>full(true);$('fsclose').onclick=()=>full(false);
+$('fsplay').onclick=()=>$('play').click();
+document.addEventListener('keydown',e=>{if(e.key==='Escape')full(false)});
+$('auto').onclick=()=>{
+ const say2=t=>$('amsg').textContent=t;
+ if(!ready())return say2('เลือกวิดีโอและเสียงก่อน');
+ const b=parse($('script').value).filter(x=>x.s<v.duration-.5);
+ if(b.length<2)return say2('ต้องมีอย่างน้อย 2 ท่อนที่ขึ้นต้นด้วยเวลา เช่น [00:08 - 00:12]');
+ stop();makeCaps();
+ const total=b.reduce((n,x)=>n+weight(x.t),0),P=pauses(),next=[];let cum=0,prev=0;
+ b.forEach((x,i)=>{
+  if(i&&x.s>(next.length?next[next.length-1].v:0)){
+   const exp=cum/total*buf.duration;
+   const near=P.filter(p=>Math.abs(p.t-exp)<2.5&&p.t>prev+.5).sort((p,q)=>(Math.abs(p.t-exp)-Math.min(p.d,.6)*2)-(Math.abs(q.t-exp)-Math.min(q.d,.6)*2));
+   const a=near.length?near[0].t:Math.max(exp,prev+.5);
+   if(a<buf.duration){next.push({v:x.s,a});prev=a}
+  }
+  cum+=weight(x.t);
+ });
+ pairs=next;$('fit').checked=true;keep();list();draw();
+ say2(`จับคู่แล้ว ${next.length} จุด (เป็นค่าประมาณ กด "เล่นตัวอย่าง" เพื่อเช็ก)`);
+};
+$('show').onclick=()=>{
+ const u=$('blocks');u.textContent='';const b=parse($('script').value);
+ if(!b.length)return $('pst').textContent='วางบทที่มีเวลาในช่องด้านบนก่อน';
+ b.forEach((x,i)=>{const li=document.createElement('li'),t=document.createElement('span'),btn=document.createElement('button');
+  t.textContent=`${i+1}. (${x.s}-${x.e} วิ) ${x.t.trim()}`;btn.textContent='คัดลอก';
+  btn.onclick=()=>navigator.clipboard.writeText(x.t.trim()).then(()=>btn.textContent='แล้ว',()=>getSelection().selectAllChildren(t));
+  li.append(t,btn);u.append(li)});
+};
+let clips=null;
+// join the clips into one track, padding short ones with silence so each starts at its block's time
+function join(){
+ const b=parse($('script').value),P=+$('sp').value,sr=ctx.sampleRate,next=[],chunks=[];let at=0,fast=0;
+ clips.forEach((d,i)=>{
+  const span=(i+1<b.length?b[i+1].s:v.duration)-b[i].s,n=Math.max(d.length,Math.round(span*P*sr));
+  if(d.length/sr>span*P*1.25)fast++;
+  if(i)next.push({v:b[i].s,a:at/sr});chunks.push([at,d]);at+=n;
+ });
+ buf=ctx.createBuffer(1,at,sr);const out=buf.getChannelData(0);chunks.forEach(([o,d])=>out.set(d,o));
+ pairs=next;madeKey='';$('as').max=buf.duration;$('fit').checked=false;file='parts:'+Date.now();key=file;makeCaps();list();draw();
+ $('pst').textContent=`วางเสียงครบ ${clips.length} ท่อนแล้ว`+(fast?` · มี ${fast} ท่อนที่ยาวเกิน จะพูดเร็วกว่าปกติ`:'');
+}
+$('parts').onchange=async e=>{
+ const st=t=>$('pst').textContent=t,files=[...e.target.files].sort((x,y)=>x.name.localeCompare(y.name,undefined,{numeric:true}));
+ const b=parse($('script').value);
+ if(!v.videoWidth)return st('เลือกคลิปวิดีโอก่อน');
+ if(!b.length)return st('วางบทที่มีเวลาก่อน');
+ if(files.length!==b.length)return st(`ต้องมี ${b.length} ไฟล์ (ท่อนละไฟล์) แต่เลือกมา ${files.length}`);
+ stop();audio();st('กำลังอ่านไฟล์…');
+ try{clips=[];for(const f of files){const data=await f.arrayBuffer(),a=await new Promise((ok,no)=>ctx.decodeAudioData(data,ok,no));clips.push(a.getChannelData(0).slice())}join()}
+ catch(x){clips=null;st('เปิดไฟล์เสียงบางไฟล์ไม่ได้')}
+};
+const tsay=t=>$('tst').textContent=t,made11=new Map();
+async function api(url,opt={}){
+ const key=$('apikey').value.trim();if(!key)throw Error('ใส่ API key ก่อน');
+ const res=await fetch('https://api.elevenlabs.io'+url,{...opt,headers:{'xi-api-key':key,'Content-Type':'application/json'}});
+ if(!res.ok){let m='';try{const j=await res.json();m=j.detail?.message||JSON.stringify(j.detail)}catch(e){}throw Error(res.status+' '+m)}
+ return res;
+}
+$('find').onclick=async()=>{try{
+ const q=encodeURIComponent($('vname').value.trim()),j=await(await api('/v2/voices?page_size=100&search='+q)).json(),sel=$('voice');
+ sel.textContent='';j.voices.forEach(o=>sel.add(new Option(o.name,o.voice_id)));
+ tsay(j.voices.length?`พบ ${j.voices.length} เสียง`:'ไม่พบในบัญชีของคุณ ให้เพิ่มเสียงนี้เข้า My Voices ในเว็บ ElevenLabs ก่อน')
+}catch(e){tsay(e.message)}};
+async function speak(text){
+ const id=$('voice').value,model=$('model').value;if(!id)throw Error('กด "ค้นเสียง" แล้วเลือกเสียงก่อน');
+ const k=[id,model,text].join('|');
+ if(!made11.has(k)){const res=await api('/v1/text-to-speech/'+encodeURIComponent(id),{method:'POST',body:JSON.stringify({text,model_id:model})});made11.set(k,await res.arrayBuffer())}
+ return new Promise((ok,no)=>ctx.decodeAudioData(made11.get(k).slice(0),ok,no));
+}
+$('try').onclick=async()=>{const b=parse($('script').value);if(!b.length)return tsay('วางบทที่มีเวลาก่อน');stop();audio();tsay('กำลังสร้าง…');
+ try{const n=ctx.createBufferSource();n.buffer=await speak(b[0].t.trim());n.connect(ctx.destination);n.start();srcs.push(n);tsay('กำลังเล่นตัวอย่างท่อนแรก')}catch(e){tsay(e.message)}};
+let armed=false;
+const remember=()=>{try{$('rem').checked?localStorage.setItem('el_key',$('apikey').value.trim()):localStorage.removeItem('el_key')}catch(e){}};
+$('rem').onchange=$('apikey').onchange=remember;
+try{const k=localStorage.getItem('el_key');if(k){$('apikey').value=k;$('rem').checked=true}}catch(e){}
+$('auto1').onclick=async()=>{
+ if(!v.videoWidth)return tsay('เลือกคลิปวิดีโอก่อน');
+ if(!parse($('script').value).length)return tsay('วางบทที่มีเวลาก่อน');
+ audio();unlock();
+ try{if(!$('voice').value){await $('find').onclick();if(!$('voice').value)return}}catch(e){return tsay(e.message)}
+ if(await $('gen').onclick()){tsay('สร้างเสียงเสร็จ กำลังบันทึกคลิป ห้ามสลับออกจากหน้านี้');$('rec').click();$('rec').scrollIntoView({block:'center'})}
+};
+$('gen').onclick=async()=>{const b=parse($('script').value);
+ if(!v.videoWidth)return tsay('เลือกคลิปวิดีโอก่อน');if(!b.length)return tsay('วางบทที่มีเวลาก่อน');
+ if(!armed){armed=true;return tsay(`จะสร้าง ${b.length} ท่อน รวม ${b.reduce((n,x)=>n+x.t.trim().length,0)} ตัวอักษร ด้วยเสียง ${$('voice').selectedOptions[0]?.text||''} กดปุ่มเดิมอีกครั้งเพื่อยืนยัน`)}
+ armed=false;stop();audio();$('gen').disabled=true;
+ try{const got=[];for(let i=0;i<b.length;i++){tsay(`กำลังสร้างท่อน ${i+1}/${b.length}`);got.push((await speak(b[i].t.trim())).getChannelData(0).slice())}
+  clips=got;$('sp').value=1;join();$('cap').checked=true;draw();tsay('เสร็จแล้ว กด "เล่นตัวอย่าง" ได้เลย');$('gen').disabled=false;return true}
+ catch(e){tsay(e.message+' (ท่อนที่สร้างแล้วจะไม่ถูกคิดเครดิตซ้ำ ถ้าไม่รีเฟรชหน้า)')}
+ $('gen').disabled=false};
+$('vf').onchange=e=>{const f=e.target.files[0];if(!f)return;stop();file=f.name;v.src=URL.createObjectURL(f);v.load()};
+v.onloadedmetadata=()=>{c.width=v.videoWidth;c.height=v.videoHeight;$('vs').max=v.duration;v.currentTime=.05;loaded()};
+v.onloadeddata=v.onseeked=draw;
+v.onerror=()=>$('info').textContent='เปิดวิดีโอนี้ไม่ได้ ลองไฟล์ MP4';
+$('af').onchange=async e=>{const f=e.target.files[0];if(!f)return;stop();buf=null;clips=null;
+ const st=t=>$('ast').textContent=t,mb=(f.size/1048576).toFixed(1)+' MB';
+ st(`กำลังอ่าน ${f.name} (${mb})…`);
+ let data;try{data=await f.arrayBuffer()}catch(x){return st('อ่านไฟล์ไม่ได้ ('+x.name+') ลองบันทึกไฟล์ลงเครื่องก่อนแล้วเลือกใหม่')}
+ try{audio();buf=await new Promise((ok,no)=>ctx.decodeAudioData(data,ok,no));
+  $('as').max=buf.duration;st(`เสียงเข้าแล้ว: ${buf.duration.toFixed(1)} วิ`+(v.videoWidth?'':' · ยังต้องเลือกคลิปวิดีโอ'));loaded()}
+ catch(x){st(`ถอดรหัสไฟล์ไม่ได้ (${x&&x.name||'ผิดพลาด'}, ${f.type||'ไม่ทราบชนิด'}, ${mb})`)}};
+$('vs').oninput=()=>{stop();v.currentTime=+$('vs').value;$('vt').textContent=(+$('vs').value).toFixed(1)};
+$('as').oninput=()=>{stop();$('at').textContent=(+$('as').value).toFixed(1)};
+['by','bh','bw'].forEach(i=>$(i).oninput=draw);
+$('fit').onchange=()=>{stop();list()};$('sp').oninput=()=>{stop();list()};$('sp').onchange=()=>{if(clips&&key.startsWith('parts:'))join()};
+$('play').onclick=()=>{if(!ready())return say(why());stop();audio();unlock();if(+$('vs').value>=v.duration-.2)$('vs').value=0;play().catch(fail)};
+$('stop').onclick=$('stop2').onclick=stop;
+$('listen').onclick=()=>{if(!buf)return;stop();audio();
+ const id=run,off=+$('as').value,r=v.duration?pitch():+$('sp').value,n=ctx.createBufferSource();n.buffer=buf;n.playbackRate.value=r;n.connect(ctx.destination);n.start(0,off);srcs.push(n);
+ const t0=ctx.currentTime;(function tick(){if(id!==run)return;const a=Math.min(buf.duration,off+(ctx.currentTime-t0)*r);$('as').value=a;$('at').textContent=a.toFixed(1);if(a<buf.duration)raf=requestAnimationFrame(tick)})()};
+$('back').onclick=()=>{stop();$('as').value=Math.max(0,$('as').value-.5);$('at').textContent=(+$('as').value).toFixed(1)};
+$('pair').onclick=()=>{if(!ready())return say('เลือกวิดีโอและเสียงก่อน');stop();
+ const q={v:+$('vs').value,a:+$('as').value},rest=pairs.filter(p=>Math.abs(p.v-q.v)>.3);
+ const next=[...rest,q].sort((x,y)=>x.v-y.v);
+ let l={v:0,a:0};for(const p of next){if(p.a<=l.a||p.v<=l.v||p.a>=buf.duration){say('จับคู่ไม่ได้ เวลาเสียงต้องเรียงตามเวลาภาพ');$('info').textContent=$('msg').textContent;return}l=p}
+ pairs=next;keep();list()};
+let blob=null,ext='mp4';
+$('rec').onclick=()=>{
+ if(!ready())return say('เลือกวิดีโอและเสียงก่อน');
+ if(!window.MediaRecorder||!c.captureStream)return say('เบราว์เซอร์นี้บันทึกวิดีโอไม่ได้ ลอง Chrome หรือ Safari รุ่นใหม่');
+ stop();audio();unlock();
+ const dest=ctx.createMediaStreamDestination(),stream=c.captureStream(30);
+ dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
+ const type=['video/mp4;codecs=avc1.4d002a,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+ if(!type)return say('เบราว์เซอร์นี้บันทึกวิดีโอไม่ได้');
+ const parts=[];ext=type.includes('mp4')?'mp4':'webm';
+ recorder=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:+$('q').value,audioBitsPerSecond:128000});
+ recorder.ondataavailable=e=>parts.push(e.data);
+ recorder.onstop=()=>{blob=new Blob(parts,{type});recorder=null;stop();$('save').disabled=false;say(`เสร็จแล้ว ${(blob.size/1048576).toFixed(1)} MB (.${ext}) กด "ดาวน์โหลดไฟล์"`)};
+ $('rec').disabled=true;$('save').disabled=true;
+ draw();recorder.start(1000);
+ play(dest,()=>{v.pause();recorder.stop()}).catch(fail);
+};
+$('save').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='clip_dubbed.'+ext;a.click()};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&recorder){stop();say('บันทึกถูกยกเลิกเพราะสลับออกจากหน้า กดเริ่มใหม่ได้')}});
+</script>
+</body></html>
